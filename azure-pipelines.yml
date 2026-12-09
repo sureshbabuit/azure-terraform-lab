@@ -6,6 +6,10 @@ parameters:
     displayName: Create the lab Resource Group
     type: boolean
     default: false
+  - name: stateRunId
+    displayName: Run ID containing the Terraform state (0 for first deployment)
+    type: string
+    default: '3'
 
 pool:
   vmImage: ubuntu-24.04
@@ -34,6 +38,24 @@ steps:
     displayName: Check Terraform format and validate
     env:
       TF_IN_AUTOMATION: 'true'
+
+  - ${{ if ne(parameters.stateRunId, '0') }}:
+      - task: DownloadPipelineArtifact@2
+        displayName: Download Terraform state from the selected run
+        inputs:
+          buildType: specific
+          project: $(System.TeamProjectId)
+          definition: $(System.DefinitionId)
+          buildVersionToDownload: specific
+          pipelineId: ${{ parameters.stateRunId }}
+          artifactName: terraform-lab-state
+          targetPath: $(Pipeline.Workspace)/terraform-lab-state
+
+      - bash: |
+          set -euo pipefail
+          install -m 600 "$(Pipeline.Workspace)/terraform-lab-state/terraform.tfstate" terraform.tfstate
+          terraform state list | grep -Fx 'azurerm_resource_group.lab'
+        displayName: Restore and check Terraform state
 
   - task: AzureCLI@2
     displayName: Terraform plan and optional apply
