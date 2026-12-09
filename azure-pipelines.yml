@@ -3,7 +3,7 @@ pr: none
 
 parameters:
   - name: applyLab
-    displayName: Create the lab Resource Group
+    displayName: Apply the lab change
     type: boolean
     default: false
   - name: stateRunId
@@ -78,24 +78,31 @@ steps:
           terraform show -json tfplan | jq -e '
             [.resource_changes[] | select(.change.actions != ["no-op"])]
             | length == 1 and .[0].address == "azurerm_resource_group.lab"
-            and .[0].change.actions == ["create"]
             and .[0].change.after.name == "rg-terraform-lab"
             and .[0].change.after.location == "uksouth"
+            and (.[0].change | if env.STATE_RUN_ID == "0" then
+              .actions == ["create"]
+            else
+              .actions == ["update"]
+              and (.before | del(.tags)) == (.after | del(.tags))
+              and (.before.tags.Environment != "Lab")
+              and .after.tags == ((.before.tags // {}) + {"Environment": "Lab"})
+            end)
           ' > /dev/null
 
-          if [[ "$(az group exists --name rg-terraform-lab)" != false ]]; then
+          if [[ "$STATE_RUN_ID" == 0 && "$(az group exists --name rg-terraform-lab)" != false ]]; then
             echo "Resource group already exists. Restore the prior Terraform state before changing it."
             exit 1
           fi
 
           trap 'if [[ -s terraform.tfstate ]]; then echo "##vso[task.setvariable variable=LabStateWritten]true"; fi' EXIT
           terraform apply -input=false -no-color tfplan
-          az group show --name rg-terraform-lab --query '{name:name,location:location,state:properties.provisioningState}' --output json
+          az group show --name rg-terraform-lab --query '{name:name,location:location,state:properties.provisioningState,environment:tags.Environment}' --output json
         fi
     env:
       APPLY_LAB: ${{ parameters.applyLab }}
+      STATE_RUN_ID: ${{ parameters.stateRunId }}
       TF_IN_AUTOMATION: 'true'
-
 
   - publish: terraform.tfstate
     artifact: terraform-lab-state
