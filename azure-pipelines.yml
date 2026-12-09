@@ -1,0 +1,30 @@
+trigger: none
+pr: none
+
+pool:
+  vmImage: ubuntu-24.04
+
+steps:
+  - bash: |
+      set -euo pipefail
+      version=1.14.3
+      archive="terraform_${version}_linux_amd64.zip"
+      checksums="terraform_${version}_SHA256SUMS"
+      release_url="https://releases.hashicorp.com/terraform/${version}"
+      install_dir="$(mktemp -d)"
+      cd "$install_dir"
+      curl --fail --silent --show-error --location --remote-name "$release_url/$archive"
+      curl --fail --silent --show-error --location --remote-name "$release_url/$checksums"
+      awk -v archive="$archive" '$2 == archive' "$checksums" | sha256sum --check
+      unzip -q "$archive" terraform
+      echo "##vso[task.prependpath]$install_dir"
+    displayName: Install Terraform
+
+  - bash: |
+      set -euo pipefail
+      terraform fmt -check -recursive
+      terraform init -backend=false -input=false
+      terraform validate -no-color
+    displayName: Check Terraform format and validate
+    env:
+      TF_IN_AUTOMATION: 'true'
