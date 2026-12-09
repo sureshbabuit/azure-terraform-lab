@@ -14,4 +14,8 @@ provider "azurerm" {
 resource "azurerm_resource_group" "lab" {
   name     = "rg-terraform-lab"
   location = "uksouth"
+
+  tags = {
+    Environment = "Lab"
+  }
 }
